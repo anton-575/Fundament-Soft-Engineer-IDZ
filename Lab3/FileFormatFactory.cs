@@ -144,7 +144,6 @@ namespace Lab3
             switch (ext)
             {
                 case ".html":
-                case ".htm":
                     return new HTMLFactory();
                 case ".bin":
                     return new BINFactory();

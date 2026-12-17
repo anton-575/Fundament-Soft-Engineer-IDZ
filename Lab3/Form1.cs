@@ -16,10 +16,61 @@ namespace Lab3
         private string currentFilePath = string.Empty;
         private static readonly HttpClient httpClient = new HttpClient();
 
+        // Суб'єкт та спостерігач для відстеження цілих чисел і автозбереження при новому абзаці
+        private readonly DocumentEditorSubject _editorSubject = new DocumentEditorSubject();
+        private readonly EditorNotificationObserver _notificationObserver;
+        // Прапорець вимикає реакцію спостерігача під час програмної зміни тексту
+        private bool _isSuppressingObserver;
+
         public TextEditor()
         {
             InitializeComponent();
+
+            // Створюємо спостерігача та підключаємо його до суб'єкта
+            _notificationObserver = new EditorNotificationObserver(
+                getText: () => source.Text,
+                getFilePath: () => currentFilePath,
+                ensureSavedFilePath: EnsureAutoSavePath);
+
+            _editorSubject.Attach(_notificationObserver);
+            // Підписуємось на зміну тексту в полі редагування
+            source.TextChanged += source_TextChanged;
+
             UpdateFileNameDisplay();
+            // Синхронізуємо початковий стан лічильників із текстом поля
+            _editorSubject.ResetState(source.Text);
+        }
+
+        // Задає шлях autosave.txt, якщо файл ще не зберігався на диск
+        private void EnsureAutoSavePath(string filePath)
+        {
+            if (!string.IsNullOrWhiteSpace(filePath) && filePath != "NewFile.txt")
+                return;
+
+            currentFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "autosave.txt");
+            UpdateFileNameDisplay();
+        }
+
+        // Змінює текст без спрацьовування спостерігача й оновлює базовий стан лічильників
+        private void SetEditorTextSilent(string newText)
+        {
+            _isSuppressingObserver = true;
+            try
+            {
+                source.Text = newText;
+            }
+            finally
+            {
+                _isSuppressingObserver = false;
+                _editorSubject.ResetState(source.Text);
+            }
+        }
+
+        // Передає поточний текст і шлях файлу суб'єкту при зміні вмісту поля
+        private void source_TextChanged(object sender, EventArgs e)
+        {
+            if (_isSuppressingObserver) return;
+            _editorSubject.ProcessTextChanged(source.Text, currentFilePath);
         }
 
         private void UpdateFileNameDisplay()
@@ -54,7 +105,8 @@ namespace Lab3
                     return;
                 }
 
-                source.Text = parsedNews;
+                // Вставляємо новини без виклику спостерігача на кожен рядок і число
+                SetEditorTextSilent(parsedNews);
 
                 currentFilePath = "ZNU-news.txt";
                 UpdateFileNameDisplay();
@@ -131,7 +183,8 @@ namespace Lab3
         // Очищає редактор і скидає шлях до нового незбереженого файлу
         private void newToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            source.Clear();
+            // Очищаємо поле без спрацьовування автозбереження та скидаємо лічильники
+            SetEditorTextSilent(string.Empty);
             currentFilePath = "NewFile.txt";
             UpdateFileNameDisplay();
         }
@@ -149,7 +202,8 @@ namespace Lab3
                     // Підбираємо фабрику за розширенням і створюємо потрібний завантажувач
                     IFileFactory factory = FileFactoryResolver.GetFactory(currentFilePath);
                     IFileLoader loader = factory.CreateLoader();
-                    source.Text = loader.Load(currentFilePath);
+                    // Завантажуємо вміст файлу без зайвих сповіщень на наявні числа й рядки
+                    SetEditorTextSilent(loader.Load(currentFilePath));
                 }
             }
         }
@@ -214,7 +268,8 @@ namespace Lab3
                                   .Select(line => line.Trim())
                                   .Where(line => !string.IsNullOrWhiteSpace(line));
 
-            source.Text = string.Join(Environment.NewLine, cleanLines);
+            // Записуємо очищений текст без хибних спрацьовувань спостерігача
+            SetEditorTextSilent(string.Join(Environment.NewLine, cleanLines));
             MessageBox.Show("Зайві пробіли та порожні рядки видалено!", "[Очищення]:", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
