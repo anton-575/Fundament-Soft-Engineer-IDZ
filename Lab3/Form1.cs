@@ -120,6 +120,15 @@ namespace Lab3
 
         #region File Menu Operations
 
+        // Фільтр доступних форматів для діалогів відкриття та збереження
+        private const string SupportedFileFilter =
+            "All supported (*.txt;*.html;*.bin)|*.txt;*.html;*.bin|" +
+            "Text files (*.txt)|*.txt|" +
+            "HTML files (*.html)|*.html|" +
+            "Binary files (*.bin)|*.bin|" +
+            "All files (*.*)|*.*";
+
+        // Очищає редактор і скидає шлях до нового незбереженого файлу
         private void newToolStripMenuItem_Click(object sender, EventArgs e)
         {
             source.Clear();
@@ -127,32 +136,45 @@ namespace Lab3
             UpdateFileNameDisplay();
         }
 
+        // Відкриває файл через фабрику відповідного формату та завантажує текст
         private void openToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            using (OpenFileDialog dialog = new OpenFileDialog { Filter = "All files (*.*)|*.*" })
+            using (OpenFileDialog dialog = new OpenFileDialog { Filter = SupportedFileFilter })
             {
                 if (dialog.ShowDialog() == DialogResult.OK)
                 {
                     currentFilePath = dialog.FileName;
                     UpdateFileNameDisplay();
-                    source.Text = File.ReadAllText(currentFilePath, Encoding.UTF8);
+
+                    // Підбираємо фабрику за розширенням і створюємо потрібний завантажувач
+                    IFileFactory factory = FileFactoryResolver.GetFactory(currentFilePath);
+                    IFileLoader loader = factory.CreateLoader();
+                    source.Text = loader.Load(currentFilePath);
                 }
             }
         }
 
+        // Зберігає поточний файл; для нового файлу перемикає на "Save As"
         private void saveToolStripMenuItem_Click(object sender, EventArgs e)
         {
             if (string.IsNullOrEmpty(currentFilePath) || currentFilePath == "NewFile.txt")
+            {
                 saveAsToolStripMenuItem_Click(sender, e);
-            else
-                File.WriteAllText(currentFilePath, source.Text, Encoding.UTF8);
+                return;
+            }
+
+            // Отримуємо зберігач під поточний формат і записуємо вміст редактора
+            IFileFactory factory = FileFactoryResolver.GetFactory(currentFilePath);
+            IFileSaver saver = factory.CreateSaver();
+            saver.Save(currentFilePath, source.Text);
         }
 
+        // Вибирає шлях збереження та записує файл через фабрику обраного формату
         private void saveAsToolStripMenuItem_Click(object sender, EventArgs e)
         {
             using (SaveFileDialog dialog = new SaveFileDialog
             {
-                Filter = "Text files (*.txt)|*.txt|All files (*.*)|*.*",
+                Filter = SupportedFileFilter,
                 FileName = string.IsNullOrEmpty(currentFilePath)
                     ? "NewFile.txt"
                     : Path.GetFileName(currentFilePath),
@@ -164,11 +186,15 @@ namespace Lab3
                 {
                     currentFilePath = dialog.FileName;
                     UpdateFileNameDisplay();
-                    File.WriteAllText(currentFilePath, source.Text, Encoding.UTF8);
+
+                    IFileFactory factory = FileFactoryResolver.GetFactory(currentFilePath);
+                    IFileSaver saver = factory.CreateSaver();
+                    saver.Save(currentFilePath, source.Text);
                 }
             }
         }
 
+        // Закриває програму
         private void exitToolStripMenuItem_Click(object sender, EventArgs e) => Application.Exit();
 
         #endregion
